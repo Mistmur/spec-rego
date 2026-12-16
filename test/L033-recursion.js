@@ -132,3 +132,15 @@ test('recursion is judged before the query safety that follows it', () => {
   assert.deepEqual(errors('package t\np := data.t.p', 'y == 1'),
     ['rule data.t.p is recursive: data.t.p -> data.t.p']);
 });
+
+test('past ten recursive rules the refs decide which are kept, and edge and label order', () => {
+  const many = `package t\n${[...'lkjihgfedcba'].map((c) => `${c} := data.t.${c}`).join('\n')}`;
+  assert.equal(errors(many).length, 10);
+  assert.equal(errors(many)[0], 'rule data.t.j is recursive: data.t.j -> data.t.j');
+  assert.equal(errors('package t\np := [data.t.r, data.t.q]\nq := data.t.p\nr := data.t.p')[0],
+    'rule data.t.p is recursive: data.t.p -> data.t.r -> data.t.p');
+  assert.equal(errors('package t\np := data.t.q if { data.t.r }\nq := data.t.p\nr := data.t.p')[0],
+    'rule data.t.p is recursive: data.t.p -> data.t.r -> data.t.p');
+  assert.deepEqual(errors('package t\np["a\\"b"] := data.t.p["a\\"b"]'),
+    ['rule data.t.p["a"b"] is recursive: data.t.p["a"b"] -> data.t.p["a"b"]']);
+});

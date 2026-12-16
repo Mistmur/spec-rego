@@ -51,7 +51,9 @@ export function refText(head, path) {
   for (const seg of path) {
     const v = constantOf(seg);
     const dotted = typeof v === 'string' && refPathText([v]) === `data.${v}`;
-    out += dotted ? `.${v}` : `[${termText(seg)}]`;
+    // OPA's Ref String() leaves a string segment's own double quotes unescaped.
+    const shown = typeof v === 'string' ? textOf(v).replaceAll('\\"', '"') : termText(seg);
+    out += dotted ? `.${v}` : `[${shown}]`;
   }
   return out;
 }

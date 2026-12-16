@@ -37,9 +37,9 @@ function collectionValue(term, bindings, depth) {
   return v !== undefined && membersOf(v) !== null ? v : null;
 }
 
-// Where the variables of a dynamic ref get their values: the head, or the literals ahead of
-// the ref (a first equality per variable, a builtin's output).
-function varOrigins(node, edge) {
+// The equalities and builtin outputs of the literals ahead of a ref: a first
+// equality per variable, and which builtin computed each output variable.
+function bodyBindings(node, edge) {
   const bindings = new Map();
   const outputs = new Map();
   for (const literal of node.body.slice(0, edge.at)) {
@@ -54,11 +54,22 @@ function varOrigins(node, edge) {
       if (out?.kind === 'Var') outputs.set(out.name, name);
     }
   }
+  return { bindings, outputs };
+}
+
+function headVars(node) {
   const head = new Map();
   node.segments.forEach((t) => { if (t.kind === 'Var') head.set(t.name, 'headKey'); });
   if (node.key?.kind === 'Var') head.set(node.key.name, 'headKey');
   (node.args ?? []).forEach((t) => { if (t.kind === 'Var') head.set(t.name, 'headArg'); });
+  return head;
+}
 
+// Where the variables of a dynamic ref get their values: the head, or the literals
+// ahead of the ref.
+function varOrigins(node, edge) {
+  const { bindings, outputs } = bodyBindings(node, edge);
+  const head = headVars(node);
   const resolve = (name, depth) => {
     if (depth > node.body.length) return null;
     if (outputs.has(name)) return { kind: 'builtin', builtin: outputs.get(name) };

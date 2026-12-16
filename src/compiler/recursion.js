@@ -11,6 +11,7 @@
 import { onStageError } from '../core/compile.js';
 import { CODES, compileErrors } from '../core/errors.js';
 import { defineStage } from '../core/registry.js';
+import { compareTerms } from '../core/term-order.js';
 import { compareStrings } from '../core/value.js';
 import { dynamicCause, dynamicCauseOf, label } from './recursion/cause.js';
 import { buildGraph } from './recursion/graph.js';
@@ -20,13 +21,15 @@ import { expandNode } from './recursion/normalize.js';
 const byLocation = (a, b) => compareStrings(a.file, b.file) || a.line - b.line || a.seq - b.seq;
 
 // A depth-first path from `start` back to itself over the edges `keep` allows, or null.
-// OPA reads its edges from a map; here they go in location order, so a choice is steady.
+// Edges go in the order the refs that made them were walked (body, then head): OPA reads
+// its edges from a map, whose iteration usually starts where insertion did, so this is
+// the cycle its program names in the great majority of runs.
 function selfPath(start, keep) {
   const visited = new Set();
   const dfs = (u) => {
     if (visited.has(u)) return null;
     visited.add(u);
-    for (const v of [...u.edges].filter((n) => keep(u, n)).sort(byLocation)) {
+    for (const v of [...u.edges].filter((n) => keep(u, n))) {
       if (v === start) return [u, start];
       const path = dfs(v);
       if (path !== null) return [u, ...path];
@@ -66,9 +69,20 @@ export function checkRecursion(program) {
     });
   }
   buildGraph(nodes, program.modules.map((m) => m.package.path.map((s) => s.value)));
-  const errors = nodes
+  // OPA walks its rule tree in ref order and its compiler keeps only the first ten
+  // errors of a stage, so past ten recursive rules which ones are reported at all
+  // is decided by their refs, not their places; the kept ones then go by place.
+  const byRef = (a, b) => {
+    for (let i = 0; i < Math.min(a.refPath.length, b.refPath.length); i += 1) {
+      const c = compareTerms(a.refPath[i], b.refPath[i]);
+      if (c !== 0) return c;
+    }
+    return a.refPath.length - b.refPath.length || byLocation(a, b);
+  };
+  const errors = [...nodes].sort(byRef)
     .map((node) => ({ node, message: messageOf(node) }))
     .filter((e) => e.message !== null)
+    .slice(0, 10)
     .sort((a, b) => byLocation(a.node, b.node) || compareStrings(a.message, b.message))
     .map((e) => ({ code: CODES.recursion, message: e.message }));
   if (errors.length > 0) throw compileErrors(errors);
